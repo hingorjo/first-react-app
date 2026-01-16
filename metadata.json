@@ -1,0 +1,8 @@
+{
+  "name": "Vortex Downloader",
+  "description": "A high-fidelity prototype of a modern social media video downloader for Android, featuring seamless URL extraction, FFmpeg simulation, and fluid animations.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
