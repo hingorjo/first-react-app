@@ -1,66 +1,92 @@
 
-/**
- * BACKEND REFERENCE FOR PERSONAL USE
- * 
- * To implement the real video extraction, you would need:
- * 1. Node.js with Express
- * 2. fluent-ffmpeg (requires FFmpeg installed on system)
- * 3. yt-dlp (the industry standard for extraction logic)
- */
-
-/*
 import express from 'express';
+import cors from 'cors';
 import { spawn } from 'child_process';
-import ffmpeg from 'fluent-ffmpeg';
 import path from 'path';
 import fs from 'fs';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
+app.use(cors());
 app.use(express.json());
 
-// Main Download Endpoint
+const DOWNLOADS_DIR = path.join(__dirname, 'downloads');
+if (!fs.existsSync(DOWNLOADS_DIR)) {
+  fs.mkdirSync(DOWNLOADS_DIR);
+}
+
+// Serve static files from downloads directory
+app.use('/downloads', express.static(DOWNLOADS_DIR));
+
 app.post('/api/download', async (req, res) => {
   const { url } = req.body;
-  
-  if (!url) return res.status(400).send('URL is required');
 
-  const outputFilename = `video_${Date.now()}.mp4`;
-  const outputPath = path.join(__dirname, 'downloads', outputFilename);
+  if (!url) return res.status(400).json({ error: 'URL is required' });
 
-  // We use yt-dlp for the extraction because it handles the 
-  // complex social media decryption logic better than raw code.
-  const downloader = spawn('yt-dlp', [
-    url,
-    '-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best', // Ensure MP4 format
+  console.log(`Starting download for: ${url}`);
+
+  const outputPattern = path.join(DOWNLOADS_DIR, `video_${Date.now()}.%(ext)s`);
+  const ytDlpPath = path.join(__dirname, '..', 'bin', 'yt-dlp');
+
+  // Use yt-dlp to download the video
+  // Without FFmpeg, we must use 'best' to get a single file that has both video and audio.
+  const downloader = spawn(ytDlpPath, [
+    '-f', 'best',
     '--no-playlist',
-    '-o', outputPath
+    '-o', outputPattern,
+    url
   ]);
 
+  let lastOutputFile = '';
   downloader.stdout.on('data', (data) => {
-    console.log(`yt-dlp: ${data}`);
+    const output = data.toString();
+    console.log(`yt-dlp: ${output}`);
+    const match = output.match(/Destination: (.*)/);
+    if (match && match[1]) {
+      lastOutputFile = match[1].trim();
+    }
+  });
+
+  let errorOutput = '';
+  downloader.stderr.on('data', (data) => {
+    errorOutput += data.toString();
+    console.error(`yt-dlp error: ${data}`);
   });
 
   downloader.on('close', (code) => {
     if (code === 0) {
-      // If muxing with FFmpeg is needed (e.g. to strip audio or resize):
-      // ffmpeg(outputPath)
-      //   .size('1280x720')
-      //   .videoCodec('libx264')
-      //   .on('end', () => res.download(finalPath))
-      //   .save(finalPath);
-      
-      res.json({ 
-        success: true, 
-        downloadUrl: `/api/get/${outputFilename}` 
+      // Find the file if we missed it from stdout
+      if (!lastOutputFile || !fs.existsSync(lastOutputFile)) {
+        const files = fs.readdirSync(DOWNLOADS_DIR)
+          .map(f => ({ name: f, time: fs.statSync(path.join(DOWNLOADS_DIR, f)).mtime.getTime() }))
+          .sort((a, b) => b.time - a.time);
+
+        if (files.length > 0) {
+          lastOutputFile = path.join(DOWNLOADS_DIR, files[0].name);
+        }
+      }
+
+      const finalFilename = path.basename(lastOutputFile);
+      console.log(`Download completed: ${finalFilename}`);
+      res.json({
+        success: true,
+        downloadUrl: `http://localhost:3001/downloads/${finalFilename}`,
+        filename: finalFilename
       });
     } else {
-      res.status(500).send('Download failed');
+      console.error(`yt-dlp exited with code ${code}`);
+      res.status(500).json({
+        error: 'Download failed',
+        details: errorOutput
+      });
     }
   });
 });
 
-app.listen(3001, () => console.log('Backend running on port 3001'));
-*/
-
-// Note: In React Native, use 'react-native-fs' and 'rn-fetch-blob' 
-// for Android storage management.
+const PORT = 3001;
+app.listen(PORT, () => {
+  console.log(`Backend server running on http://localhost:${PORT}`);
+});
