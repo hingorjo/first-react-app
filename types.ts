@@ -23,4 +23,5 @@ export interface DownloadItem {
   status: DownloadStatus;
   progress: number;
   timestamp: number;
+  downloadUrl?: string;
 }

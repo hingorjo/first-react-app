@@ -1,14 +1,14 @@
 
 import React, { useState, useEffect } from 'react';
-import { 
-  Download, 
-  Settings, 
-  History, 
-  Link as LinkIcon, 
-  Youtube, 
-  Instagram, 
-  Twitter, 
-  Facebook, 
+import {
+  Download,
+  Settings,
+  History,
+  Link as LinkIcon,
+  Youtube,
+  Instagram,
+  Twitter,
+  Facebook,
   Play,
   CheckCircle2,
   AlertCircle,
@@ -57,7 +57,7 @@ const App: React.FC = () => {
       id: Math.random().toString(36).substr(2, 9),
       url,
       metadata,
-      status: DownloadStatus.PROCESSING,
+      status: DownloadStatus.DOWNLOADING,
       progress: 0,
       timestamp: Date.now()
     };
@@ -65,30 +65,35 @@ const App: React.FC = () => {
     setDownloads(prev => [newItem, ...prev]);
     setUrl('');
     setActiveTab('history');
-    simulateDownload(newItem.id);
-  };
 
-  const simulateDownload = (id: string) => {
-    let progress = 0;
-    const interval = setInterval(() => {
-      setDownloads(prev => prev.map(item => {
-        if (item.id === id) {
-          if (item.status === DownloadStatus.PROCESSING && progress < 30) {
-            progress += 5;
-            return { ...item, progress };
-          } else if (item.status === DownloadStatus.PROCESSING && progress >= 30) {
-            return { ...item, status: DownloadStatus.DOWNLOADING };
-          } else if (item.status === DownloadStatus.DOWNLOADING && progress < 100) {
-            progress += Math.random() * 10;
-            return { ...item, progress: Math.min(progress, 100) };
-          } else if (progress >= 100) {
-            clearInterval(interval);
-            return { ...item, status: DownloadStatus.COMPLETED, progress: 100 };
-          }
-        }
-        return item;
-      }));
-    }, 400);
+    try {
+      const response = await fetch('http://localhost:3001/api/download', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ url: newItem.url }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        setDownloads(prev => prev.map(item =>
+          item.id === newItem.id
+            ? { ...item, status: DownloadStatus.COMPLETED, progress: 100, downloadUrl: data.downloadUrl }
+            : item
+        ));
+      } else {
+        throw new Error(data.error || 'Download failed');
+      }
+    } catch (err) {
+      console.error("Download error:", err);
+      setDownloads(prev => prev.map(item =>
+        item.id === newItem.id
+          ? { ...item, status: DownloadStatus.ERROR }
+          : item
+      ));
+    }
   };
 
   const deleteDownload = (id: string) => {
@@ -105,7 +110,7 @@ const App: React.FC = () => {
           </div>
           <h1 className="text-xl font-bold tracking-tight">Vortex</h1>
         </div>
-        <button 
+        <button
           onClick={() => setActiveTab('settings')}
           className={`p-2 rounded-full transition-colors ${activeTab === 'settings' ? 'bg-zinc-800 text-indigo-400' : 'text-zinc-400 hover:bg-zinc-800'}`}
         >
@@ -127,14 +132,14 @@ const App: React.FC = () => {
                 <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
                   <LinkIcon size={18} className="text-zinc-500 group-focus-within:text-indigo-500 transition-colors" />
                 </div>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   placeholder="Paste video URL here..."
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   className="w-full bg-zinc-900 border border-zinc-800 rounded-2xl py-4 pl-12 pr-4 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-all text-sm placeholder:text-zinc-600"
                 />
-                <button 
+                <button
                   onClick={handlePaste}
                   className="absolute right-3 top-1/2 -translate-y-1/2 bg-zinc-800 text-xs font-medium px-3 py-1.5 rounded-lg hover:bg-zinc-700 transition-colors"
                 >
@@ -149,7 +154,7 @@ const App: React.FC = () => {
                 </div>
               )}
 
-              <button 
+              <button
                 onClick={startDownload}
                 disabled={isExtracting}
                 className={`w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-800 text-white font-semibold py-4 rounded-2xl shadow-xl shadow-indigo-600/20 transition-all flex items-center justify-center gap-2 ${isExtracting ? 'cursor-not-allowed' : 'active:scale-[0.98]'}`}
@@ -193,7 +198,7 @@ const App: React.FC = () => {
           <div className="p-6 space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
             <div className="flex justify-between items-center">
               <h2 className="text-2xl font-semibold">Downloads</h2>
-              <button 
+              <button
                 onClick={() => setDownloads([])}
                 className="text-zinc-500 hover:text-rose-500 transition-colors"
               >
@@ -226,10 +231,36 @@ const App: React.FC = () => {
                       </div>
                       <button onClick={() => deleteDownload(item.id)} className="p-1 text-zinc-500 hover:text-rose-500"><Trash2 size={16} /></button>
                     </div>
-                    <div className="px-3 pb-3">
+                    <div className="px-3 pb-3 space-y-3">
                       <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
-                        <div className={`h-full transition-all duration-300 ${item.status === DownloadStatus.COMPLETED ? 'bg-emerald-500' : 'bg-indigo-500'}`} style={{ width: `${item.progress}%` }} />
+                        <div className={`h-full transition-all duration-300 ${item.status === DownloadStatus.COMPLETED ? 'bg-emerald-500' : item.status === DownloadStatus.ERROR ? 'bg-rose-500' : 'bg-indigo-500'}`} style={{ width: `${item.status === DownloadStatus.COMPLETED ? 100 : item.status === DownloadStatus.ERROR ? 100 : 50}%` }} />
                       </div>
+
+                      {item.status === DownloadStatus.COMPLETED && item.downloadUrl && (
+                        <a
+                          href={item.downloadUrl}
+                          download
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-center gap-2 w-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-2 rounded-xl transition-all active:scale-95"
+                        >
+                          <Download size={14} />
+                          SAVE TO DEVICE
+                        </a>
+                      )}
+
+                      {item.status === DownloadStatus.DOWNLOADING && (
+                        <div className="flex items-center justify-center gap-2 text-indigo-400 text-[10px] font-bold animate-pulse">
+                          <Loader2 size={12} className="animate-spin" />
+                          DOWNLOADING FROM SERVER...
+                        </div>
+                      )}
+
+                      {item.status === DownloadStatus.ERROR && (
+                        <div className="text-rose-500 text-[10px] font-bold text-center">
+                          DOWNLOAD FAILED. CHECK SERVER console.
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -241,7 +272,7 @@ const App: React.FC = () => {
         {activeTab === 'settings' && (
           <div className="p-6 space-y-8 animate-in fade-in slide-in-from-top-4 duration-500">
             <h2 className="text-2xl font-semibold">Deployment & Install</h2>
-            
+
             <div className="space-y-8">
               {/* GitHub Deployment Section */}
               <section className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
@@ -266,7 +297,7 @@ const App: React.FC = () => {
                       <div className="text-xs text-zinc-400 space-y-2">
                         <p>Go to <b>Settings</b> {'>'} <b>Pages</b>.</p>
                         <p className="bg-indigo-500/10 p-2 rounded border border-indigo-500/20 text-indigo-300">
-                          Build and deployment {'>'} Source: <b>Deploy from a branch</b><br/>
+                          Build and deployment {'>'} Source: <b>Deploy from a branch</b><br />
                           Branch: <b>main</b> / <b>(root)</b>
                         </p>
                       </div>
